@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot joint twin</title>
+<style>
+:root {
+  --ink: #1b2026; --muted: #5f6b76; --line: #e2e6ea; --bg: #f4f6f8; --card: #ffffff;
+  --continue: #2e8b57; --slow: #d9a42b; --schedule: #2f6fd6; --stop: #c0392b; --abstain: #8c8c8c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+#app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; padding: 14px 18px; gap: 12px; }
+header { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.brand { font-weight: 750; font-size: 19px; line-height: 1.15; }
+.brand small { display: block; font-weight: 500; color: var(--muted); font-size: 12.5px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 8px 15px; cursor: pointer;
+  font-size: 14.5px; color: var(--ink); transition: background .2s, color .2s; }
+.chip small { color: var(--muted); margin-left: 6px; font-size: 12px; }
+.chip:hover { border-color: #c4ccd3; }
+.chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.chip.on small { color: #c3ccd4; }
+main { display: grid; grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.5fr); gap: 12px; min-height: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+#left { display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; position: relative; }
+#arm { width: 100%; height: 100%; display: block; min-height: 0; min-width: 0; }
+.armHead { position: absolute; left: 14px; right: 12px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px;
+  align-items: center; justify-content: space-between; pointer-events: none; }
+.armTag { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.ramp { display: inline-block; width: 46px; height: 7px; border-radius: 4px; vertical-align: middle; margin: 0 3px;
+  background: linear-gradient(90deg, #2e8b57 0%, #2e8b57 30%, #d9a42b 60%, #c0392b 90%); }
+#armBadge { margin-left: auto; padding: 4px 11px; border-radius: 999px; font-size: 13px;
+  font-weight: 650; color: #fff; background: var(--continue); transition: background .3s; }
+#events { border-top: 1px solid var(--line); padding: 10px 14px 12px; min-width: 0; }
+#events h4 { margin: 0 0 6px; font-size: 12.5px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .4px; }
+#evList { margin: 0; padding: 0; list-style: none; min-height: 112px; }
+#evList li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 13.5px; line-height: 1.3; }
+#evList li span { flex: 1; min-width: 0; }
+#evList li i { flex: none; width: 9px; height: 9px; border-radius: 50%; display: inline-block; transform: translateY(1px); }
+#evList li b { flex: none; width: 28px; color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
+#evList li.new { animation: fadein .6s ease-out; }
+#evList li.major span { font-weight: 650; }
+#evList li.empty { display: block; color: var(--muted); }
+@keyframes fadein { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+#right { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; min-height: 0; }
+#status { padding: 14px 20px; display: grid; grid-template-columns: auto 1fr; gap: 4px 20px; align-items: center;
+  border-left: 10px solid var(--continue); transition: border-color .4s; }
+#status.flash { animation: flash .8s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 6px rgba(47,111,214,.18); } to { box-shadow: 0 0 0 0 rgba(47,111,214,0); } }
+#statusWord { font-size: 31px; font-weight: 800; letter-spacing: .6px; transition: color .4s; grid-row: span 2; min-width: 190px; }
+#statusTitle { font-size: 19px; font-weight: 700; }
+#statusSub { font-size: 15px; color: #39434d; line-height: 1.35; }
+#truth { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+#kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kpi { padding: 11px 16px 12px; }
+.kpi .label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.kpi .value { font-size: 31px; font-weight: 750; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi .value small { font-size: 14px; color: var(--muted); font-weight: 500; margin-left: 3px; }
+.kpi .note { font-size: 12.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gauge { height: 7px; background: #edf0f3; border-radius: 99px; margin-top: 8px; overflow: hidden; }
+.gauge i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--continue); }
+#chartCard { padding: 8px 10px 2px; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#legend { font-size: 12px; color: var(--muted); margin: 2px 6px 0; display: flex; gap: 14px; flex-wrap: wrap; }
+.key { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.key i { display: inline-block; width: 16px; height: 0; border-top: 3px solid; }
+.key i.dot { width: 8px; height: 8px; border: 0; border-radius: 50%; }
+.key i.box { width: 14px; height: 9px; border: 0; }
+#chart { width: 100%; height: 100%; display: block; min-height: 0; }
+footer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+#controls { display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex-wrap: wrap; max-width: 560px; }
+button.ctl { border: 1px solid var(--line); background: var(--card); border-radius: 10px; height: 38px; padding: 0 12px;
+  font-size: 14px; cursor: pointer; color: var(--ink); }
+button.ctl:hover { border-color: #c4ccd3; }
+button.ctl.primary { background: var(--ink); color: #fff; border-color: var(--ink); min-width: 92px; font-weight: 650; }
+.speed { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.speed button { border: 0; background: var(--card); padding: 0 10px; height: 36px; font-size: 13px; cursor: pointer; color: var(--muted); }
+.speed button.on { background: #e8edf1; color: var(--ink); font-weight: 700; }
+label.opt { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.hint { font-size: 11.5px; color: #8a949d; width: 100%; }
+#tlCard { padding: 8px 14px 4px; min-width: 0; }
+#tlHead { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+#tlHead b { color: var(--ink); }
+#timeline { width: 100%; height: 78px; display: block; cursor: pointer; touch-action: none; }
+svg text { font-family: inherit; }
+.grid { stroke: #eef1f4; stroke-width: 1; }
+.ytick { font-size: 11px; fill: #8a949d; text-anchor: end; }
+.xtick { font-size: 11px; fill: #8a949d; text-anchor: middle; }
+.axl { font-size: 11px; fill: #8a949d; }
+.band { fill: rgba(46,139,87,0.12); }
+.limit { stroke: #c0392b; stroke-width: 2; stroke-dasharray: 8 5; }
+.limtext { fill: #c0392b; font-size: 12px; text-anchor: start; font-weight: 650; }
+.truth { fill: none; stroke: #6b7680; stroke-width: 1.6; stroke-dasharray: 2 4; }
+.kf { fill: none; stroke: #1f3f8f; stroke-width: 2.4; stroke-linejoin: round; }
+.warm { fill: rgba(27,32,38,0.035); }
+.warmtext { font-size: 11px; fill: #9aa3ab; }
+.cone { fill: rgba(47,111,214,0.15); stroke: rgba(47,111,214,0.45); stroke-width: 1; }
+.coneMed { stroke: #2f6fd6; stroke-width: 1.7; stroke-dasharray: 5 4; }
+.conetext { fill: #2f6fd6; font-size: 12px; font-weight: 650; text-anchor: middle; }
+.vl { stroke-width: 1.5; stroke-dasharray: 4 4; }
+.vltext { font-size: 11px; font-weight: 650; }
+.mk { font-size: 11px; font-weight: 650; text-anchor: middle; }
+.tlnote { font-size: 11px; fill: #9aa3ab; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } #left { min-height: 420px; } footer { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">Robot joint twin<small>joint 2 (shoulder) of a six-axis cobot &middot; one decision after every 11-s cycle</small></div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <main>
+    <div class="card" id="left">
+      <canvas id="arm"></canvas>
+      <div class="armHead"><div class="armTag">J2 colour = wear: healthy <span class="ramp"></span> at the limit</div><div id="armBadge">running</div></div>
+      <div id="events"><h4>What happened</h4><ol id="evList"></ol></div>
+    </div>
+    <div id="right">
+      <div class="card" id="status">
+        <div id="statusWord">CONTINUE</div><div id="statusTitle"></div><div id="statusSub"></div><div id="truth"></div>
+      </div>
+      <div id="kpis">
+        <div class="card kpi"><div class="label">Friction indicator &tau;<sub>c</sub></div><div class="value" id="kTau"></div><div class="gauge"><i id="gTau"></i></div><div class="note" id="nTau"></div></div>
+        <div class="card kpi"><div class="label">Fault probability (this cycle)</div><div class="value" id="kP"></div><div class="gauge"><i id="gP"></i></div><div class="note" id="nP"></div></div>
+        <div class="card kpi"><div class="label">Cycles until the wear limit</div><div class="value" id="kN"></div><div class="note" id="nN"></div></div>
+      </div>
+      <div class="card" id="chartCard">
+        <div id="legend">
+          <span class="key"><i class="dot" style="background:#2e8b57"></i>&tau;<sub>c</sub> each cycle (colour = decision)</span>
+          <span class="key"><i style="border-color:#1f3f8f"></i>tracked level</span>
+          <span class="key"><i class="box" style="background:rgba(46,139,87,0.18)"></i>healthy range</span>
+          <span class="key"><i style="border-color:#c0392b;border-top-style:dashed"></i>wear limit</span>
+          <span class="key"><i class="box" style="background:rgba(47,111,214,0.25)"></i>forecast to the limit</span>
+          <span class="key" id="truthKey"><i style="border-color:#6b7680;border-top-style:dotted"></i>true value (simulation)</span>
+        </div>
+        <svg id="chart"><defs><clipPath id="plotClip"><rect id="clipRect"/></clipPath></defs><g id="gAxes"></g><g id="gStatic" clip-path="url(#plotClip)"></g><g id="gDyn" clip-path="url(#plotClip)"></g><g id="gTop"></g></svg>
+      </div>
+    </div>
+  </main>
+  <footer>
+    <div class="card" id="controls">
+      <button class="ctl" id="bRestart" title="Restart (R)">&#8634; Restart</button>
+      <button class="ctl primary" id="bPlay" title="Play / pause (Space)">&#9654; Play</button>
+      <button class="ctl" id="bNext" title="Fast-forward to the next event (N)">Next event &#9197;</button>
+      <span class="speed" id="speed"></span>
+      <label class="opt"><input type="checkbox" id="cPause" checked> pause at key moments</label>
+      <div class="hint">Space play / pause &middot; N next event &middot; &larr; &rarr; one cycle &middot; 1&ndash;5 scenario &middot; R restart &middot; click the timeline to jump</div>
+    </div>
+    <div class="card" id="tlCard">
+      <div id="tlHead"><span id="tlLeft"></span><span id="tlRight"></span></div>
+      <svg id="timeline"><g id="tlStatic"></g><g id="tlDyn"></g></svg>
+    </div>
+  </footer>
+</div>
+<script>
+"use strict";
+const DATA = /*__DATA__*/null;
+const ACT = ["continue", "slow", "schedule", "stop", "abstain"];
+const COL = {continue: "#2e8b57", slow: "#d9a42b", schedule: "#2f6fd6", stop: "#c0392b", abstain: "#8c8c8c"};
+const WORD = {continue: "CONTINUE", slow: "SLOW", schedule: "SCHEDULE", stop: "STOP", abstain: "ABSTAIN"};
+const BADGE = {continue: "running", slow: "70 % speed", schedule: "running, service planned", stop: "stopped", abstain: "sensor check failed"};
+const KIND = {fault: "#7a4fb0", base: "#8a949d", truth: "#1b2026"};
+const SEC_PER_CYCLE = 0.8, FF_SPEED = 14, ARM_SEC = 3.6;
+const SIG = "\u03c3", NDASH = "\u2013", MID = "\u00b7";
+const $ = id => document.getElementById(id);
+// write only when the content changes: rewriting the same nodes every frame can swallow clicks (Safari)
+const put = (id, html) => { const el = $(id); if (el._html !== html) { el.innerHTML = html; el._html = html; } };
+const css = (id, prop, v) => { const el = $(id), k = "_" + prop; if (el[k] !== v) { el.style[prop] = v; el[k] = v; } };
+
+let sc = null, cyc = 0, playing = false, speed = 2, ff = null, acc = 0, last = performance.now(), armPhase = 0;
+let tv = {};
+
+// ---------------------------------------------------------------- tweened numbers
+function setT(k, v) {
+  if (!(k in tv) || tv[k].cur === null || v === null) tv[k] = {cur: v, tgt: v};
+  else tv[k].tgt = v;
+}
+function stepT(dt) {
+  const a = 1 - Math.exp(-dt * 9);
+  for (const k in tv) { const o = tv[k]; if (o.cur !== null && o.tgt !== null) o.cur += (o.tgt - o.cur) * a; }
+}
+const tval = k => (tv[k] ? tv[k].cur : null);
+const fmt = (v, d) => (v === null || v === undefined ? NDASH : v.toFixed(d));
+// joint colour follows the tracked trend, not the noisy single cycle: share of the margin from the
+// healthy level to the wear limit already used, green up to 30 %, amber at 60 %, red from 90 %
+const C_GREEN = [46, 139, 87], C_AMBER = [217, 164, 43], C_RED = [192, 57, 43];
+const hex = c => "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, t)));
+function wearUsed() { const kf = tval("kf"); return kf === null ? 0 : (kf - sc.base) / (sc.limit - sc.base); }
+function trendCol(u) {
+  if (u <= 0.3) return hex(C_GREEN);
+  if (u <= 0.6) return hex(mix(C_GREEN, C_AMBER, (u - 0.3) / 0.3));
+  if (u <= 0.9) return hex(mix(C_AMBER, C_RED, (u - 0.6) / 0.3));
+  return hex(C_RED);
+}
+
+// ---------------------------------------------------------------- scene and cycle
+function stoppedAt() { return sc.marks.stop; }
+function isStopped(c) { return stoppedAt() !== null && c >= stoppedAt(); }
+
+function loadScene(i) {
+  sc = DATA.scenes[i];
+  if (typeof sc.base !== "number") sc.base = sc.limit - 1.0;     // pages built before the base was stored
+  playing = false; ff = null; acc = 0; tv = {};
+  document.querySelectorAll(".chip").forEach(b => b.classList.toggle("on", Number(b.dataset.i) === i));
+  $("truthKey").style.display = sc.cols.truth ? "" : "none";
+  renderEvents.key = null; renderStatus.word = null;
+  setCycle(sc.start, true);
+  updatePlay();
+}
+
+function setCycle(c, jump) {
+  cyc = Math.max(0, Math.min(sc.n - 1, c));
+  const C = sc.cols;
+  const ready = C.ready[cyc] && C.nmed[cyc] !== null && !isStopped(cyc);
+  setT("x", cyc); setT("tau", C.tau[cyc]); setT("kf", C.kf[cyc]); setT("p", C.p[cyc]);
+  setT("nmed", ready ? C.nmed[cyc] : null); setT("nlo", ready ? C.nlo[cyc] : null); setT("nhi", ready ? C.nhi[cyc] : null);
+  if (jump) for (const k in tv) tv[k].cur = tv[k].tgt;
+  renderStatus(); renderEvents(); drawChartStatic(); drawTimelineStatic();
+}
+
+// ---------------------------------------------------------------- status, numbers, events
+function renderStatus() {
+  const C = sc.cols, a = ACT[C.act[cyc]];
+  const stopped = isStopped(cyc) && cyc > stoppedAt();
+  const word = stopped ? "STOPPED" : WORD[a], col = stopped ? COL.stop : COL[a];
+  $("status").style.borderLeftColor = col;
+  $("statusWord").textContent = word; $("statusWord").style.color = col;
+  $("statusTitle").textContent = C.title[cyc];
+  $("statusSub").textContent = C.text[cyc];
+  $("truth").textContent = C.truthText[cyc];
+  const badge = isStopped(cyc) ? "stopped" : BADGE[a];
+  $("armBadge").textContent = badge;
+  $("armBadge").style.background = isStopped(cyc) ? COL.stop : COL[a];
+  if (renderStatus.word !== word) {
+    const s = $("status"); s.classList.remove("flash"); void s.offsetWidth; s.classList.add("flash");
+    renderStatus.word = word;
+  }
+}
+
+function renderKpis() {
+  const tau = tval("tau"), kf = tval("kf"), p = tval("p"), lim = sc.limit;
+  put("kTau", tau === null ? NDASH : `${tau.toFixed(2)}<small>N m</small>`);
+  css("gTau", "width", `${kf === null ? 0 : Math.max(0, Math.min(100, 100 * kf / lim))}%`);
+  css("gTau", "background", trendCol(wearUsed()));
+  put("nTau", kf === null ? `limit ${lim.toFixed(2)} N m` : `bar = trend ${kf.toFixed(2)} ${MID} limit ${lim.toFixed(2)} N m`);
+  put("kP", p === null ? NDASH : `${Math.round(100 * p)}<small>%</small>`);
+  css("gP", "width", `${p === null ? 0 : 100 * p}%`);
+  css("gP", "background", p === null || p < 0.18 ? COL.continue : p < 0.27 ? COL.slow : COL.stop);
+  put("nP", "slow from 18 %, stop from 27 %");
+  const med = tval("nmed"), lo = tval("nlo"), hi = tval("nhi");
+  if (med === null) {
+    put("kN", isStopped(cyc) ? "stopped" : "no date");
+    put("nN", isStopped(cyc) ? "the robot is out of service" : "the wear trend is not confirmed yet");
+  } else {
+    put("kN", med >= 599.5 ? "&gt; 600" : `${Math.round(med)}<small>cycles</small>`);
+    put("nN", `90 % range: ${Math.round(lo)}${NDASH}${Math.round(hi)} cycles`);
+  }
+}
+
+function renderEvents() {
+  const past = sc.events.filter(e => e[0] <= cyc), cycles = [...new Set(past.map(e => e[0]))].reverse();
+  const evs = cycles.flatMap(c => past.filter(e => e[0] === c)).slice(0, 5);
+  const key = evs.map(e => e[0] + e[2]).join("|");
+  if (key === renderEvents.key) return;
+  const fresh = renderEvents.key !== null && evs.length && evs[0][0] === cyc;
+  renderEvents.key = key;
+  $("evList").innerHTML = evs.length ? evs.map((e, k) =>
+    `<li class="${fresh && e[0] === cyc ? "new" : ""} ${e[3] ? "major" : ""}"><i style="background:${COL[e[1]] || KIND[e[1]] || "#8a949d"}"></i><b>${e[0]}</b><span>${e[2]}</span></li>`).join("")
+    : `<li class="empty">Nothing has happened yet. Press Play or Next event.</li>`;
+}
+
+// ---------------------------------------------------------------- chart
+const chart = $("chart");
+let CW = 0, CH = 0;
+const PAD = {l: 44, r: 14, t: 16, b: 26};
+const X = c => PAD.l + (CW - PAD.l - PAD.r) * c / Math.max(1, sc.n - 1);
+const Y = v => CH - PAD.b - (CH - PAD.t - PAD.b) * v / sc.ymax;
+function niceStep(range, ticks) {
+  const raw = range / ticks, mag = Math.pow(10, Math.floor(Math.log10(raw))), r = raw / mag;
+  return (r < 1.5 ? 1 : r < 3.5 ? 2 : r < 7.5 ? 5 : 10) * mag;
+}
+function line(arr, upto) {
+  let s = "";
+  for (let c = 0; c <= upto; c++) if (arr[c] !== null) s += `${X(c).toFixed(1)},${Y(arr[c]).toFixed(1)} `;
+  return s;
+}
+function vline(c, label, col, top) {
+  const x = X(c);
+  return `<line x1="${x}" x2="${x}" y1="${PAD.t}" y2="${CH - PAD.b}" class="vl" stroke="${col}"/>` +
+         `<text x="${x + 4}" y="${PAD.t + 12 + (top || 0)}" class="vltext" fill="${col}">${label}</text>`;
+}
+function drawChartStatic() {
+  CW = chart.clientWidth; CH = chart.clientHeight;
+  if (!CW || !CH) return;
+  chart.setAttribute("viewBox", `0 0 ${CW} ${CH}`);
+  const r = $("clipRect");
+  r.setAttribute("x", PAD.l); r.setAttribute("y", PAD.t - 2); r.setAttribute("width", CW - PAD.l - PAD.r); r.setAttribute("height", CH - PAD.t - PAD.b + 2);
+  const C = sc.cols, M = sc.marks;
+  let ax = "";
+  const ys = niceStep(sc.ymax, 5);
+  for (let v = 0; v <= sc.ymax + 1e-9; v += ys)
+    ax += `<line x1="${PAD.l}" x2="${CW - PAD.r}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${PAD.l - 6}" y="${Y(v) + 4}" class="ytick">${v.toFixed(1)}</text>`;
+  const xs = niceStep(sc.n - 1, 7);
+  for (let c = 0; c <= sc.n - 1; c += xs) ax += `<text x="${X(c)}" y="${CH - 8}" class="xtick">${c}</text>`;
+  ax += `<text x="${PAD.l - 6}" y="${PAD.t - 4}" class="axl" text-anchor="end">N m</text>`;
+  $("gAxes").innerHTML = ax;
+  let h = "";
+  if (sc.inject) h += `<rect x="${X(0)}" y="${PAD.t}" width="${X(sc.inject - 0.5) - X(0)}" height="${CH - PAD.t - PAD.b}" class="warm"/>` +
+                      `<text x="${X(0) + 6}" y="${CH - PAD.b - 6}" class="warmtext">healthy warm-up</text>`;
+  let up = "", dn = "";
+  for (let c = 0; c <= cyc; c++) {
+    if (C.ref[c] === null || C.half[c] === null) continue;
+    up += `${X(c).toFixed(1)},${Y(C.ref[c] + C.half[c]).toFixed(1)} `;
+    dn = `${X(c).toFixed(1)},${Y(Math.max(0, C.ref[c] - C.half[c])).toFixed(1)} ` + dn;
+  }
+  h += `<polygon points="${up}${dn}" class="band"/>`;
+  if (C.truth) h += `<polyline points="${line(C.truth, cyc)}" class="truth"/>`;
+  h += `<polyline points="${line(C.kf, cyc)}" class="kf"/>`;
+  if (M.ticket !== null && M.ticket <= cyc && M.planned !== null) h += vline(M.planned, "planned service", COL.schedule);
+  if (M.stop !== null && M.stop <= cyc) h += vline(M.stop, "stop", COL.stop, 14);
+  if (M.cross !== null && M.cross <= cyc) h += vline(M.cross, "limit reached", "#1b2026", 28);
+  for (let c = 0; c < cyc; c++)
+    if (C.tau[c] !== null) h += `<circle cx="${X(c).toFixed(1)}" cy="${Y(C.tau[c]).toFixed(1)}" r="2.8" fill="${COL[ACT[C.act[c]]]}"/>`;
+  $("gStatic").innerHTML = h;
+  $("gTop").innerHTML = `<line x1="${PAD.l}" x2="${CW - PAD.r}" y1="${Y(sc.limit)}" y2="${Y(sc.limit)}" class="limit"/>` +
+                        `<text x="${PAD.l + 6}" y="${Y(sc.limit) - 6}" class="limtext">wear limit ${sc.limit.toFixed(2)} N m</text>`;
+}
+function drawChartDyn() {
+  if (!CW) return;
+  const C = sc.cols, x = tval("x"), kf = tval("kf"), lo = tval("nlo"), hi = tval("nhi"), med = tval("nmed");
+  let h = "";
+  if (lo !== null && hi !== null && med !== null && kf !== null) {
+    const x0 = X(x), y0 = Y(kf), yl = Y(sc.limit);
+    const xl = X(x + lo), xh = X(x + hi), xm = X(x + med);
+    h += `<polygon points="${x0},${y0} ${xl},${yl} ${xh},${yl}" class="cone"/>`;
+    h += `<line x1="${x0}" y1="${y0}" x2="${xm}" y2="${yl}" class="coneMed"/>`;
+    const tx = Math.min(Math.max((xl + Math.min(xh, CW - PAD.r)) / 2, PAD.l + 90), CW - PAD.r - 90);
+    h += `<text x="${tx}" y="${yl - 22}" class="conetext">limit expected in ${Math.round(lo)}${NDASH}${Math.round(hi)} cycles</text>`;
+  }
+  const tau = tval("tau");
+  if (tau !== null) {
+    const col = isStopped(cyc) && cyc > stoppedAt() ? COL.stop : COL[ACT[C.act[cyc]]];
+    h += `<circle cx="${X(x)}" cy="${Y(tau)}" r="12" fill="none" stroke="${col}" stroke-width="2" opacity="0.35"/>` +
+         `<circle cx="${X(x)}" cy="${Y(tau)}" r="6.5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+  }
+  put("gDyn", h);
+}
+
+// ---------------------------------------------------------------- timeline
+const tl = $("timeline");
+let TW = 0;
+function drawTimelineStatic() {
+  TW = tl.clientWidth; const H = 78;
+  if (!TW) return;
+  tl.setAttribute("viewBox", `0 0 ${TW} ${H}`);
+  const n = sc.n, C = sc.cols, M = sc.marks, w = TW / n, y0 = 30, bh = 20;
+  let h = "";
+  for (let c = 0; c < n; c++)
+    h += `<rect x="${(c * w).toFixed(2)}" y="${y0}" width="${(w + 0.7).toFixed(2)}" height="${bh}" fill="${c <= cyc ? COL[ACT[C.act[c]]] : "#e6eaee"}"/>`;
+  const above = [], below = [];
+  if (sc.inject !== null) above.push([sc.inject, "fault starts", KIND.fault]);
+  if (M.ticket !== null) above.push([M.ticket, "ticket", COL.schedule]);
+  if (M.stop !== null) above.push([M.stop, "stop", COL.stop]);
+  if (M.b2 !== null) below.push([M.b2, "classifier only", "#5f6b76"]);
+  if (M.cross !== null) below.push([M.cross, "limit reached", "#1b2026"]);
+  if (M.b1 !== null) below.push([M.b1, "threshold alarm", "#5f6b76"]);
+  const place = (list, side) => {
+    const groups = {};
+    for (const [c, label, col] of list) { if (c > cyc) continue; (groups[c] = groups[c] || []).push([label, col]); }
+    for (const c in groups) {
+      const x = (Number(c) + 0.5) * w, g = groups[c], col = g[g.length - 1][1], label = g.map(e => e[0]).join(" / ");
+      const ax = Math.min(Math.max(x, 40), TW - 40);
+      if (side === "up") h += `<path d="M${x - 5},${y0 - 9} L${x + 5},${y0 - 9} L${x},${y0 - 2} Z" fill="${col}"/><text x="${ax}" y="${y0 - 13}" class="mk" fill="${col}">${label}</text>`;
+      else h += `<path d="M${x - 5},${y0 + bh + 9} L${x + 5},${y0 + bh + 9} L${x},${y0 + bh + 2} Z" fill="${col}"/><text x="${ax}" y="${y0 + bh + 21}" class="mk" fill="${col}">${label}</text>`;
+    }
+  };
+  place(above, "up"); place(below, "down");
+  if (sc.inject) h += `<text x="2" y="${y0 - 13}" class="tlnote">healthy warm-up</text>`;
+  $("tlStatic").innerHTML = h;
+  $("tlLeft").innerHTML = `cycle <b>${cyc}</b> of ${n - 1} ${MID} ${sc.title} (${sc.sub})`;
+  $("tlRight").textContent = "colour = decision in each cycle";
+}
+function drawTimelineDyn() {
+  if (!TW) return;
+  const x = (tval("x") + 0.5) * TW / sc.n;
+  put("tlDyn", `<line x1="${x}" x2="${x}" y1="24" y2="56" stroke="#1b2026" stroke-width="2.5"/><circle cx="${x}" cy="24" r="3.5" fill="#1b2026"/>`);
+}
+function seek(ev) {
+  const r = tl.getBoundingClientRect();
+  playing = false; ff = null; updatePlay();
+  setCycle(Math.floor((ev.clientX - r.left) / r.width * sc.n));
+}
+tl.addEventListener("pointerdown", ev => { tl.setPointerCapture(ev.pointerId); seek(ev); });
+tl.addEventListener("pointermove", ev => { if (ev.buttons) seek(ev); });
+
+// ---------------------------------------------------------------- arm
+const arm = $("arm"), g = arm.getContext("2d");
+let AW = 0, AH = 0, dpr = 1, cam = null;
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const nrm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; };
+function raw(p) { const v = sub(p, cam.eye), zc = dot(v, cam.f); return [dot(v, cam.r) / zc, -dot(v, cam.u) / zc]; }
+function proj(p) { const q = raw(p); return [cam.ox + cam.s * q[0], cam.oy + cam.s * q[1]]; }
+function resizeArm() {
+  dpr = window.devicePixelRatio || 1; AW = arm.clientWidth; AH = arm.clientHeight;
+  arm.width = Math.round(AW * dpr); arm.height = Math.round(AH * dpr);
+  const c = [0.33, 0.15, 0.2], e = nrm([1.8, -1.7, 1.05]), D = 2.7;
+  const eye = [c[0] + e[0] * D, c[1] + e[1] * D, c[2] + e[2] * D], f = nrm(sub(c, eye)), r = nrm(crs(f, [0, 0, 1]));
+  cam = {eye, f, r, u: crs(r, f), s: 1, ox: 0, oy: 0};
+  const pts = [];
+  for (const x of [-0.35, 1.05]) for (const y of [-0.6, 0.95]) for (const z of [0, 0.62]) pts.push(raw([x, y, z]));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  cam.s = 0.92 * Math.min(AW / w, (AH - 20) / h);
+  cam.ox = AW / 2 - cam.s * (Math.max(...xs) + Math.min(...xs)) / 2;
+  cam.oy = AH / 2 + 8 - cam.s * (Math.max(...ys) + Math.min(...ys)) / 2;
+}
+function poly(points, fill, stroke, lw) {
+  g.beginPath(); points.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 1; g.stroke(); }
+}
+function drawArm(dt) {
+  if (!AW || !AH) return;
+  const C = sc.cols, a = ACT[C.act[cyc]], stopped = isStopped(cyc);
+  const rate = playing && !stopped ? (a === "slow" ? 0.7 : 1) : 0;
+  armPhase = (armPhase + dt * rate / ARM_SEC) % 1;
+  const F = DATA.arm.frames, fpos = armPhase * F.length, i0 = Math.floor(fpos) % F.length, i1 = (i0 + 1) % F.length, u = fpos - Math.floor(fpos);
+  const P = F[i0].map((p, k) => [p[0] + (F[i1][k][0] - p[0]) * u, p[1] + (F[i1][k][1] - p[1]) * u, p[2] + (F[i1][k][2] - p[2]) * u]);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, AW, AH);
+  const k = Math.max(0.6, Math.min(1.6, cam.s / 520));
+  poly([[-0.35, -0.6, 0], [1.05, -0.6, 0], [1.05, 0.95, 0], [-0.35, 0.95, 0]].map(proj), "#f1f4f6", null);
+  g.strokeStyle = "#e1e6ea"; g.lineWidth = 1;
+  for (let x = -0.2; x <= 1.0; x += 0.2) { const a1 = proj([x, -0.6, 0]), b1 = proj([x, 0.95, 0]); g.beginPath(); g.moveTo(a1[0], a1[1]); g.lineTo(b1[0], b1[1]); g.stroke(); }
+  for (let y = -0.4; y <= 0.9; y += 0.2) { const a1 = proj([-0.35, y, 0]), b1 = proj([1.05, y, 0]); g.beginPath(); g.moveTo(a1[0], a1[1]); g.lineTo(b1[0], b1[1]); g.stroke(); }
+  g.setLineDash([3, 5]); g.strokeStyle = "#b9c2ca"; g.lineWidth = 1.5; g.beginPath();
+  F.forEach((fr, i) => { const p = proj(fr[5]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); g.setLineDash([]);
+  const S = P.map(proj), shade = stopped ? "#a3acb4" : "#38424c";
+  const b0 = proj([0, 0, 0]);
+  g.fillStyle = "rgba(0,0,0,0.08)"; g.beginPath(); g.ellipse(b0[0], b0[1], 26 * k, 10 * k, 0, 0, 2 * Math.PI); g.fill();
+  g.lineCap = "round"; g.lineJoin = "round";
+  const widths = [22, 15, 12, 9, 6];
+  for (let j = 0; j < 5; j++) {
+    g.strokeStyle = shade; g.lineWidth = widths[j] * k;
+    g.beginPath(); g.moveTo(S[j][0], S[j][1]); g.lineTo(S[j + 1][0], S[j + 1][1]); g.stroke();
+  }
+  for (const j of [2, 3, 4]) { g.fillStyle = "#e9edf0"; g.strokeStyle = shade; g.lineWidth = 2; g.beginPath(); g.arc(S[j][0], S[j][1], 6 * k, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+  const level = tval("kf") === null ? sc.base : tval("kf");
+  const col = a === "abstain" ? COL.abstain : trendCol(wearUsed());
+  const rad = (13 + 9 * Math.min(1.5, Math.max(0, level) / sc.limit)) * k;
+  const grd = g.createRadialGradient(S[1][0], S[1][1], rad * 0.3, S[1][0], S[1][1], rad * 2.1);
+  grd.addColorStop(0, col + "88"); grd.addColorStop(1, col + "00");
+  g.fillStyle = grd; g.beginPath(); g.arc(S[1][0], S[1][1], rad * 2.1, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = col; g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(S[1][0], S[1][1], rad, 0, 2 * Math.PI); g.fill(); g.stroke();
+  g.fillStyle = "#fff"; g.font = `700 ${Math.round(11 * k)}px -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif`;
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("J2", S[1][0], S[1][1] + 0.5);
+}
+
+// ---------------------------------------------------------------- playback
+function updatePlay() { put("bPlay", playing ? "&#10074;&#10074; Pause" : "&#9654; Play"); }
+function tick(dt) {
+  if (!playing) return;
+  const per = SEC_PER_CYCLE / (ff !== null ? FF_SPEED : speed);
+  acc += dt;
+  while (acc >= per) {
+    acc -= per;
+    if (cyc >= sc.n - 1) { playing = false; ff = null; break; }
+    setCycle(cyc + 1);
+    const hit = sc.events.some(e => e[0] === cyc && e[3]);
+    if ((ff !== null && cyc >= ff) || (ff === null && $("cPause").checked && hit)) { playing = false; ff = null; acc = 0; break; }
+  }
+  updatePlay();
+}
+function play() { if (cyc >= sc.n - 1) setCycle(sc.start, true); playing = !playing; ff = null; acc = 0; updatePlay(); }
+function nextEvent() {
+  const e = sc.events.find(e => e[0] > cyc);
+  if (!e) { setCycle(sc.n - 1); playing = false; updatePlay(); return; }
+  ff = e[0]; playing = true; acc = 0; updatePlay();
+}
+function step(d) { playing = false; ff = null; updatePlay(); setCycle(cyc + d); }
+function restart() { playing = false; ff = null; updatePlay(); setCycle(sc.start, true); }
+
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (sc) { tick(dt); stepT(dt); renderKpis(); drawChartDyn(); drawTimelineDyn(); drawArm(dt); }
+  requestAnimationFrame(loop);
+}
+
+function init() {
+  try { if (window.frameElement) window.frameElement.removeAttribute("title"); } catch (e) { /* not embedded */ }
+  if (!DATA || !DATA.scenes.length) { document.body.innerHTML = "<p style='padding:24px'>No replay data in this page.</p>"; return; }
+  DATA.scenes.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.dataset.i = i;
+    b.innerHTML = `${i + 1}. ${s.title}<small>${s.sub}</small>`;
+    b.onclick = () => loadScene(i);
+    $("chips").appendChild(b);
+  });
+  [1, 2, 4, 8].forEach(v => {
+    const b = document.createElement("button");
+    b.textContent = `${v}x`; b.className = v === speed ? "on" : "";
+    b.onclick = () => { speed = v; document.querySelectorAll("#speed button").forEach(x => x.classList.toggle("on", x === b)); };
+    $("speed").appendChild(b);
+  });
+  const press = (id, fn) => $(id).addEventListener("pointerdown", ev => { if (ev.button === 0) { ev.preventDefault(); fn(); } });
+  press("bPlay", play); press("bNext", nextEvent); press("bRestart", restart);
+  document.addEventListener("keydown", ev => {
+    if (ev.repeat && ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+    if (ev.key === " ") { ev.preventDefault(); play(); }
+    else if (ev.key === "ArrowRight") { ev.preventDefault(); step(1); }
+    else if (ev.key === "ArrowLeft") { ev.preventDefault(); step(-1); }
+    else if (ev.key === "n" || ev.key === "N") nextEvent();
+    else if (ev.key === "r" || ev.key === "R") restart();
+    else if (/^[1-9]$/.test(ev.key) && Number(ev.key) <= DATA.scenes.length) loadScene(Number(ev.key) - 1);
+  });
+  window.addEventListener("resize", () => { resizeArm(); drawChartStatic(); drawTimelineStatic(); });
+  resizeArm();
+  loadScene(0);
+  requestAnimationFrame(loop);
+}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+twin_first_schedule,twin_planned_at,twin_cost,twin_outcome,twin_slow_cycles,b1_cost,b1_outcome,b2_cost,b2_outcome,run,rate,crossing,twin_first_stop,b2_trip,b1_trip
+260.0,297.0,5.699999999999999,unnecessary maintenance,9,0.0,"no failure, kept running",30.0,unnecessary stop,0,0.004132221084228233,,,,
+49.0,86.0,34.3,"early stop, ticket open",8,100.0,missed,36.8,unplanned stop,1,0.01050616191360218,86.0,67.0,18.0,
+51.0,93.0,37.0,"early stop, ticket open",7,31.3,unplanned stop,37.5,unplanned stop,2,0.008853086206137438,111.0,62.0,36.0,98.0
+58.0,88.0,37.7,"early stop, ticket open",9,100.0,missed,35.2,unplanned stop,3,0.009835972487871988,99.0,49.0,47.0,
+40.0,81.0,32.6,"early stop, ticket open",2,100.0,missed,36.8,unplanned stop,4,0.011480579390302146,79.0,59.0,11.0,
+33.0,63.0,43.5,"early stop, ticket open",28,100.0,missed,38.2,unplanned stop,5,0.010526828432972257,100.0,49.0,18.0,
+,,35.2,unplanned stop,5,100.0,missed,35.7,unplanned stop,6,0.010859234212700556,90.0,53.0,33.0,
+,,34.5,unplanned stop,1,100.0,missed,36.5,unplanned stop,7,0.009837243571439553,92.0,50.0,27.0,
+97.0,127.0,42.2,"early stop, ticket open",17,100.0,missed,45.3,unplanned stop,8,0.005405244964820472,177.0,106.0,24.0,
+121.0,159.0,33.3,"early stop, ticket open",5,32.7,unplanned stop,43.9,unplanned stop,9,0.008331689761992734,148.0,130.0,9.0,121.0

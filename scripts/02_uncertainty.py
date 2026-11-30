@@ -5,11 +5,13 @@ of that does to the friction estimate. These are the numbers for the uncertainty
     python scripts/02_uncertainty.py --axes 2 3       # a subset
 
 Writes results/02_uncertainty/: sampling.json, budget_axisK.csv (one row per signal), bias_axisK.csv,
-batches_axisK.csv, propagation.json, summary.md and figures.
+batches_axisK.csv, propagation.json, ab_noise.csv (are the two torque channels independent?),
+posture_check.json (where the healthy level of tau_c comes from, joints 2-4), summary.md and figures.
 """
 import os, sys, json, argparse, time
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -46,10 +48,20 @@ def md_table(df, floatfmt="{:.4g}"):
 summary = ["# Step 2 - signal quality and uncertainty budget\n"]
 prop_all = {}
 psd_all = {}
+ab_rows = []
+posture_all = {}
+
+# samples where the whole arm is commanded still, to tell sensor noise from vibration coming from other joints
+tv_cols = [f"target_velocity_{k}" for k in range(1, 7)]
+arm_still = (pq.read_table(args.data, columns=tv_cols).to_pandas().abs().max(axis=1) == 0).values
 
 for axis in args.axes:
     t0 = time.time()
-    df = D.load_axis(axis, args.data)
+    extra = ("robot_current",)
+    if axis in U.POSTURE_JOINTS:
+        extra += tuple(f"{s}_{k}" for k in U.POSTURE_JOINTS if k != axis for s in ("joint_position", "target_acceleration"))
+    df = D.load_axis(axis, args.data, extra=extra)
+    df["arm_still"] = arm_still
     labels = D.cycle_labels(df)
     healthy_ids = labels.index[labels.category_name == "normal"]
     H = df[df["sample"].isin(healthy_ids)]
@@ -124,6 +136,24 @@ for axis in args.axes:
          "within_cycle_std": np.nan, "note": "tracking lag of the controller"},
     ])
     bias.to_csv(os.path.join(args.out, f"bias_axis{axis}.csv"), index=False)
+
+    # ---------------- the two torque channels: shared noise means they are not independent sensors
+    ab_rows.append({"axis": axis, **U.ab_noise(cycles)})
+
+    # ---------------- healthy level of tau_c: friction, or posture-dependent model error?
+    if axis in U.POSTURE_JOINTS:
+        posture = {}
+        for grp in ["normal", "axis_friction_own_A", "axis_friction_own_B"]:
+            ids = healthy_ids if grp == "normal" else labels.index[labels.group == grp]
+            fits = [U.posture_check(g, axis) for _, g in df[df["sample"].isin(ids)].groupby("sample", sort=True)]
+            fits = pd.DataFrame([f for f in fits if f is not None])
+            posture[grp] = {"cycles": len(fits), **{f"{k}_mean": float(fits[k].mean()) for k in fits},
+                            **{f"{k}_std": float(fits[k].std()) for k in fits}}
+        h = posture["normal"]
+        for grp in ["axis_friction_own_A", "axis_friction_own_B"]:
+            for k in ["tc_base", "tc_posture"]:     # how far injected friction moves tau_c, in healthy spreads
+                posture[grp][f"{k}_shift_sigma"] = (posture[grp][f"{k}_mean"] - h[f"{k}_mean"]) / h[f"{k}_std"]
+        posture_all[axis] = posture
 
     # ---------------- batch-to-batch drift of the healthy state (per-cycle fits)
     T = build_cycle_table(H, labels.loc[healthy_ids])
@@ -224,5 +254,12 @@ for axis in args.axes:
     del df, H
 
 json.dump({"propagation": prop_all, "psd": psd_all}, open(os.path.join(args.out, "propagation.json"), "w"), indent=1)
+ab_df = pd.DataFrame(ab_rows)
+ab_df.to_csv(os.path.join(args.out, "ab_noise.csv"), index=False)
+summary.append("\n## Torque channels A and B: shared noise (rest segments, healthy cycles)\n\n" + md_table(ab_df))
+if posture_all:
+    json.dump(posture_all, open(os.path.join(args.out, "posture_check.json"), "w"), indent=1)
+    summary.append("\n## Healthy level of tau_c with posture terms (coefficient of sign(v), N m)\n\n" + md_table(pd.DataFrame(
+        [{"axis": k, "group": grp, **v} for k, d in posture_all.items() for grp, v in d.items()])))
 open(os.path.join(args.out, "summary.md"), "w").write("".join(summary))
 print("done ->", args.out)

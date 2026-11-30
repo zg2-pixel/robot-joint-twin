@@ -17,7 +17,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from twin.decide import DecisionRule, DEFAULT_COSTS
 
-LOG_PATH = ROOT / "results" / "05_replay" / "replay_log.csv"
+LOG_PATH = ROOT / "results" / "05_replay" / "replay_log.csv"                # D2 baseline, fixed 1.8 N m limit
+FINAL_LOG_PATH = ROOT / "results" / "05_replay_final" / "replay_log.csv"     # final twin: scripts/05_replay.py --final
+RUNS_PATH = ROOT / "results" / "05_replay" / "S2_runs.csv"
 POSES_PATH = ROOT / "results" / "06_dashboard" / "poses.parquet"
 PARQUET_PATH = ROOT / "data" / "voraus-ad-dataset-100hz.parquet"
 
@@ -27,7 +29,7 @@ ACTION_TEXT = {
     "slow": "slow down to 70 % speed",
     "schedule": "open a maintenance ticket",
     "stop": "stop the robot",
-    "abstain": "sensor check failed, no decision",
+    "abstain": "sensor check needed, no diagnosis",
 }
 CLASSES = ["healthy", "friction", "payload", "collision", "electrical"]
 CLASS_COLOR = {"healthy": "#2e8b57", "friction": "#c0392b", "payload": "#e0a500", "collision": "#8e44ad", "electrical": "#2f6fd6"}
@@ -56,14 +58,40 @@ JOINT_NAMES = ["base", "shoulder (joint 2)", "elbow", "wrist", "flange", "tool"]
 def load_log(path=LOG_PATH):
     d = pd.read_csv(path)
     d["note"] = d["note"].fillna("").astype(str)
-    for c in ["sensor_ok", "ticket_open", "b1_stop", "b2_stop", "unknown_flag"]:
-        d[c] = d[c].map(lambda v: str(v).strip().lower() == "true")
+    for c in ["sensor_ok", "ticket_open", "b1_stop", "b2_stop", "unknown_flag", "forecast_ready", "severe_override"]:
+        if c in d:
+            d[c] = d[c].map(lambda v: str(v).strip().lower() == "true")
     return d
+
+
+def limit_at(sf, i, tau_max):
+    """The wear limit the twin used at cycle i: logged by newer replays, the fixed tau_max for older logs."""
+    if "eff_limit" in sf and np.isfinite(sf["eff_limit"].iloc[i]):
+        return float(sf["eff_limit"].iloc[i])
+    return float(tau_max)
 
 
 def scenario_names(log):
     names = [s for s in SCENARIOS if s in set(log["scenario"])]
     return names + sorted(set(log["scenario"]) - set(names))
+
+
+def demo_scenario(names, path=RUNS_PATH):
+    """The wear run to open with: one where the whole story shows (ticket, planned stop in time, and the
+    threshold baseline still silent when the limit is crossed). The final twin mostly stops before the limit
+    instead of waiting for the planned date, so next best is a ticket followed by such a stop. Falls back to
+    the first wear run."""
+    if path.exists():
+        runs = pd.read_csv(path)
+        good = runs[runs["twin_outcome"] == "planned in time"]
+        picks = [good[good["b1_outcome"] == "missed"], good]
+        if {"twin_first_schedule", "twin_first_stop"} <= set(runs.columns):
+            early = runs[(runs["twin_outcome"] == "early stop, ticket open") & (runs["twin_first_schedule"] < runs["twin_first_stop"])]
+            picks += [early[early["b1_outcome"] == "missed"], early]
+        for pick in picks:
+            if len(pick) and f"S2_run{int(pick['run'].iloc[0])}" in names:
+                return f"S2_run{int(pick['run'].iloc[0])}"
+    return "S2_run0" if "S2_run0" in names else names[0]
 
 
 def scenario_frame(log, name):
@@ -81,6 +109,31 @@ def true_crossing(sf, tau_max):
 def health_colour(z):
     z = abs(float(z)) if np.isfinite(z) else 0.0
     return "#2e8b57" if z < 2 else ("#e0a500" if z < 4 else "#c0392b")
+
+
+FINAL_DELTA = 1.0     # the final twin's limit sits this far above the commissioning reference
+
+
+def wear_base(sf, limit):
+    """Healthy level the wear is counted from: the commissioning reference under the final twin's relative
+    limit, else the reference of the first cycles (logs with a fixed limit)."""
+    if "eff_limit" in sf and not np.isclose(limit, 1.8):
+        return float(limit) - FINAL_DELTA
+    return float(sf["ref_tc"].iloc[:20].mean())
+
+
+def wear_used(sf, i, limit):
+    """Share of the margin from the healthy level to the wear limit that the tracked trend (KF level) has used."""
+    base, level = wear_base(sf, limit), float(sf["kf_level"].iloc[i])
+    return (level - base) / max(float(limit) - base, 1e-6) if np.isfinite(level) else 0.0
+
+
+def trend_colour(used):
+    """Green up to 30 % of the margin used, amber at 60 %, red from 90 %, blended in between (as in present.html)."""
+    g, a, r = np.array([46, 139, 87]), np.array([217, 164, 43]), np.array([192, 57, 43])
+    u = float(used) if np.isfinite(used) else 0.0
+    c = g if u <= 0.3 else g + (a - g) * (u - 0.3) / 0.3 if u <= 0.6 else a + (r - a) * (u - 0.6) / 0.3 if u <= 0.9 else r
+    return "#%02x%02x%02x" % tuple(int(round(v)) for v in c)
 
 
 def injected_from(sf):
@@ -144,6 +197,7 @@ def kpis(sf, i, tau_max):
         "speed": float(r["speed"]),
         "ticket_open": bool(r["ticket_open"]),
         "sensor_ok": bool(r["sensor_ok"]),
+        "forecast_ready": bool(r["forecast_ready"]) if "forecast_ready" in sf else True,
         "label": str(r["label"]),
         "true_remaining": (cross - int(r["cycle"])) if cross is not None else None,
     }
@@ -223,13 +277,15 @@ def fk(q, links=LINKS, offsets=OFFSETS):
     return np.vstack([np.zeros(3), shoulder, elbow, wrist, flange, tip])
 
 
-def arm_figure(q_cycle, z_tc, tau_c, tau_max, action, speed=1.0, cycle_seconds=11.0, max_frames=60):
-    """3D view of the arm over one cycle, with play/pause. The monitored joint is coloured by its health."""
+def arm_figure(q_cycle, z_tc, tau_c, tau_max, action, speed=1.0, cycle_seconds=11.0, max_frames=60, colour=None, level=None):
+    """3D view of the arm over one cycle, with play/pause. The monitored joint is coloured by its wear trend
+    (colour and level from the caller), or by this cycle's z when they are not given."""
     q_cycle = np.asarray(q_cycle, dtype=float)
     if len(q_cycle) > max_frames:
         q_cycle = q_cycle[np.linspace(0, len(q_cycle) - 1, max_frames).astype(int)]
     P = np.array([fk(q) for q in q_cycle])          # (frames, 6, 3)
-    colour = health_colour(z_tc)
+    colour = colour or health_colour(z_tc)
+    size_by = level if level is not None and np.isfinite(level) else tau_c
     frame_ms = int(1000 * cycle_seconds / len(P) / max(speed, 0.1))
     tip = P[:, 5, :]
 
@@ -240,7 +296,7 @@ def arm_figure(q_cycle, z_tc, tau_c, tau_max, action, speed=1.0, cycle_seconds=1
                             text=JOINT_NAMES, hoverinfo="text", name="arm", showlegend=False)
 
     def joint_trace(p):
-        size = 14 + 12 * min(max(float(tau_c) / tau_max, 0.0), 1.5)      # grows with the friction
+        size = 14 + 12 * min(max(float(size_by) / tau_max, 0.0), 1.5)    # grows with the friction
         return go.Scatter3d(x=[p[1, 0]], y=[p[1, 1]], z=[p[1, 2]], mode="markers",
                             marker=dict(size=size, color=colour, opacity=0.6, line=dict(color=colour, width=2)),
                             hoverinfo="text", text=[f"joint 2  tau_c = {tau_c:.2f} N m  z = {z_tc:.1f}"],
@@ -311,13 +367,25 @@ def health_figure(sf, i, tau_max, k=4.0):
 def forecast_figure(sf, i, tau_max, lead=30):
     """Cycles to the limit: median and 90 % interval of every forecast so far, against the truth when known."""
     d = sf.iloc[: i + 1]
+    gated = "forecast_ready" in d
+    if gated:                       # final twin: no forecast is shown until the slope gate opens
+        d = d.assign(**{c: d[c].where(d["forecast_ready"]) for c in ["n_median", "n_lo5", "n_hi95"]})
     cross = true_crossing(sf, tau_max)
     fig = go.Figure()
     lo = d["n_lo5"].clip(lower=1)
     hi = d["n_hi95"].clip(lower=1)
-    fig.add_trace(go.Scatter(x=pd.concat([d["cycle"], d["cycle"][::-1]]), y=pd.concat([hi, lo[::-1]]), fill="toself",
-                             fillcolor="rgba(47,111,214,0.18)", line=dict(width=0), hoverinfo="skip", name="90 % interval"))
+    ok = (lo.notna() & hi.notna()).to_numpy()
+    starts = np.flatnonzero(ok & ~np.r_[False, ok[:-1]])
+    ends = np.flatnonzero(ok & ~np.r_[ok[1:], False])
+    for n, (a, b) in enumerate(zip(starts, ends)):        # one shaded band per stretch with a forecast
+        x = d["cycle"].iloc[a:b + 1]
+        fig.add_trace(go.Scatter(x=pd.concat([x, x[::-1]]), y=pd.concat([hi.iloc[a:b + 1], lo.iloc[a:b + 1][::-1]]),
+                                 fill="toself", fillcolor="rgba(47,111,214,0.18)", line=dict(width=0), hoverinfo="skip",
+                                 name="90 % interval", legendgroup="band", showlegend=n == 0))
     fig.add_trace(go.Scatter(x=d["cycle"], y=d["n_median"].clip(lower=1), mode="lines", name="median N*", line=dict(color="#2f6fd6", width=2)))
+    if gated and not bool(d["forecast_ready"].iloc[-1]):
+        fig.add_annotation(x=0.02, y=0.98, xref="paper", yref="paper", xanchor="left", yanchor="top", showarrow=False,
+                           text="no service date yet: drift not confirmed", font=dict(size=11, color="#555"))
     if cross is not None:
         x = sf["cycle"][: cross + 1]
         fig.add_trace(go.Scatter(x=x, y=(cross - x).clip(lower=1), mode="lines", name="true remaining", line=dict(color="#555", dash="dot")))

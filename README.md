@@ -38,13 +38,18 @@ counts is that it shifts when friction is added.
     twin/forecast.py      Kalman trend on tau_c (restarted when a drift sets in) and Monte Carlo cycles-to-limit
     twin/decide.py        expected-cost rule (continue / slow / stop), lead-time rule for scheduling, hysteresis, abstain
     twin/loop.py          the OODA loop: one pass per cycle, same code for recorded and simulated cycles
+    twin/monitor.py       watches the twin itself: rolling KPIs, A-B and reference guards, channel timing check
     scripts/01_explore.py       step 1: overview + per-cycle fits + figures      ->  results/01_explore/
     scripts/02_uncertainty.py   step 2: resolution, noise, bias, drift, spectra  ->  results/02_uncertainty/
     scripts/03_detect.py        step 3: reference tracking, detection, classifier ->  results/03_detect/
     scripts/04_forecast.py      step 4: simulator, degradation runs, forecast coverage -> results/04_forecast/
     scripts/05_replay.py        step 5: OODA replay, scenarios S1-S6, baselines B1/B2  -> results/05_replay/
-    dashboard/app.py            step 6: the dashboard (streamlit), replays results/05_replay/replay_log.csv
+                                (--final: the same with the final twin             -> results/05_replay_final/)
+    scripts/06_multiseed_eval.py  experiments E1-E10 over seeds 0-9           -> results/06_multiseed/
+    scripts/07_validation.py    slow-wear regression test, monitor checks, raw-waveform skew test -> results/07_validation/
+    dashboard/app.py            step 6: the dashboard (streamlit), replays the logs of step 5 (final twin first)
     dashboard/twin_view.py      figures for the dashboard and the schematic 3D arm (plotly)
+    dashboard/present.py        presentation view: one page that plays the replay in the browser (present.html)
     results/              outputs of the scripts (csv, json, png)
 
 ## Run
@@ -55,7 +60,12 @@ counts is that it shifts when friction is added.
     python scripts/03_detect.py             # ~10 s, joint 2
     python scripts/04_forecast.py           # ~30 s, 50 simulated degradation runs
     python scripts/05_replay.py             # ~1-2 min, the whole loop on six scenarios
+    python scripts/05_replay.py --final     # ~1 min, the same with the final twin (what the dashboard opens on)
+    python scripts/06_multiseed_eval.py     # ~20 s, E1-E10 over ten seeds (reads results of steps 2-4)
+    python scripts/07_validation.py         # ~20 s, validation checks (--no-raw skips the parquet)
+    python -m pytest tests                  # ~3 s
     streamlit run dashboard/app.py          # opens in the browser; needs the results of step 5
+    python dashboard/present.py             # the presentation view as one file, results/05_replay_final/present.html
 
 ## Dashboard
 
@@ -64,7 +74,16 @@ starts a local server and opens your browser. Keep the launcher window open;
 closing it stops the server. No training runs on startup. A second launch reopens
 the running instance; occupied ports are skipped automatically.
 
-The **Dashboard** workspace initially shows saved repository results. Use
+The app opens on the **Presentation** workspace: five scenarios told as a story (slow wear,
+friction fault, heavier payload, sensor drift, unseen fault). It plays in the browser, so the
+numbers, the curve and the arm move smoothly; it pauses at the key moments, Next event jumps
+ahead, and the same page can be saved as a file that opens without a server. The sidebar
+(collapsed at start) switches to the detailed views.
+
+The **Dashboard** workspace shows every number of each cycle from saved repository results: the final twin
+(limit at the commissioning reference + 1.0 N m, 6-sigma step override, adaptive
+sensor band, slope-gated forecast), or under **Results** the D2 baseline with its
+fixed 1.8 N m limit. Use
 **Run analysis** to select a local 100 Hz Parquet file and start either detection
 and decision replay (steps 3 and 5) or the full pipeline (steps 1-5). Progress and
 the subprocess log update while the UI remains responsive; Stop analysis cancels

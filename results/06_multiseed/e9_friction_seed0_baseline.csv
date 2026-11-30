@@ -1,0 +1,7 @@
+label,variant,action,b1,b2,p_fault,p_clf,z_tc,sensor_ok,severe_override
+friction,A2_A,slow,continue,stop,1.0,0.8813124937925647,10.201751043849292,True,False
+friction,A2_A,stop,continue,stop,0.9999999999991465,0.8813124937925647,14.090885289136093,True,False
+friction,A2_A,stop,continue,stop,1.0,0.8813124937925647,15.608770293227852,True,False
+friction,A2_B,stop,continue,stop,1.0,0.881312493205937,8.04830395751947,True,False
+friction,A2_B,stop,continue,stop,0.852516033031451,0.8813124931858065,8.084789355251045,True,False
+friction,A2_B,stop,continue,stop,0.35643642657967567,0.8812971853362774,5.418049910292073,True,False

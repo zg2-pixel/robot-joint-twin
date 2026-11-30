@@ -1,0 +1,119 @@
+{
+ "2": {
+  "normal": {
+   "cycles": 1367,
+   "tc_base_mean": 0.5790272399323007,
+   "tc_posture_mean": -0.09262170008832021,
+   "model_coulomb_mean": 0.1321788212926217,
+   "sensor_coulomb_mean": 0.0395571212043018,
+   "tc_base_std": 0.17200548226304482,
+   "tc_posture_std": 0.23820035539359727,
+   "model_coulomb_std": 0.2607858582864292,
+   "sensor_coulomb_std": 0.34566095869341606
+  },
+  "axis_friction_own_A": {
+   "cycles": 10,
+   "tc_base_mean": 3.0329002609992584,
+   "tc_posture_mean": 1.6135645959479206,
+   "model_coulomb_mean": 0.19116615422786687,
+   "sensor_coulomb_mean": 1.804730750175769,
+   "tc_base_std": 0.3495990103070059,
+   "tc_posture_std": 0.24146085739665712,
+   "model_coulomb_std": 0.21776566765101618,
+   "sensor_coulomb_std": 0.19063097499355822,
+   "tc_base_shift_sigma": 14.266248893824761,
+   "tc_posture_shift_sigma": 7.162820110897712
+  },
+  "axis_friction_own_B": {
+   "cycles": 11,
+   "tc_base_mean": 1.8342936587415293,
+   "tc_posture_mean": 0.6663950427748033,
+   "model_coulomb_mean": 0.13940541355797062,
+   "sensor_coulomb_mean": 0.8058004563328335,
+   "tc_base_std": 0.2415187974902907,
+   "tc_posture_std": 0.33635204545427916,
+   "model_coulomb_std": 0.29828215029246186,
+   "sensor_coulomb_std": 0.4740280060328329,
+   "tc_base_shift_sigma": 7.2978279662596615,
+   "tc_posture_shift_sigma": 3.1864635197917326
+  }
+ },
+ "3": {
+  "normal": {
+   "cycles": 1367,
+   "tc_base_mean": -0.5971628786445026,
+   "tc_posture_mean": -0.42776981112306806,
+   "model_coulomb_mean": -0.11079648288953185,
+   "sensor_coulomb_mean": -0.5385662940125995,
+   "tc_base_std": 0.0938353838185544,
+   "tc_posture_std": 0.09390300185535498,
+   "model_coulomb_std": 0.15704416891652367,
+   "sensor_coulomb_std": 0.21008997509768892
+  },
+  "axis_friction_own_A": {
+   "cycles": 11,
+   "tc_base_mean": -0.32390556344254845,
+   "tc_posture_mean": -0.1698008135579878,
+   "model_coulomb_mean": -0.11269494555622052,
+   "sensor_coulomb_mean": -0.2824957591142104,
+   "tc_base_std": 0.08808854492871303,
+   "tc_posture_std": 0.0735223719323116,
+   "model_coulomb_std": 0.14553946076149196,
+   "sensor_coulomb_std": 0.19081838014875013,
+   "tc_base_shift_sigma": 2.912092476014597,
+   "tc_posture_shift_sigma": 2.7471858456926332
+  },
+  "axis_friction_own_B": {
+   "cycles": 6,
+   "tc_base_mean": -0.20458566105954956,
+   "tc_posture_mean": -0.08654517809212603,
+   "model_coulomb_mean": -0.1542453050228095,
+   "sensor_coulomb_mean": -0.24079048311490445,
+   "tc_base_std": 0.03812955727974033,
+   "tc_posture_std": 0.05727488024031897,
+   "model_coulomb_std": 0.1636664726357936,
+   "sensor_coulomb_std": 0.2162385761431814,
+   "tc_base_shift_sigma": 4.183679989459662,
+   "tc_posture_shift_sigma": 3.6337989871351817
+  }
+ },
+ "4": {
+  "normal": {
+   "cycles": 1367,
+   "tc_base_mean": 0.19933480404920276,
+   "tc_posture_mean": 0.08013941372708211,
+   "model_coulomb_mean": 0.0018660574348799126,
+   "sensor_coulomb_mean": 0.08200547116196236,
+   "tc_base_std": 0.026557343486046752,
+   "tc_posture_std": 0.027198756713218156,
+   "model_coulomb_std": 0.01275694730317415,
+   "sensor_coulomb_std": 0.027531715163477636
+  },
+  "axis_friction_own_A": {
+   "cycles": 13,
+   "tc_base_mean": 0.6603245136923006,
+   "tc_posture_mean": 0.6703311603329115,
+   "model_coulomb_mean": -0.007136477573634072,
+   "sensor_coulomb_mean": 0.6631946827592748,
+   "tc_base_std": 0.03486625193158868,
+   "tc_posture_std": 0.04509710664746769,
+   "model_coulomb_std": 0.01456936418187153,
+   "sensor_coulomb_std": 0.039520853405975845,
+   "tc_base_shift_sigma": 17.35827643624454,
+   "tc_posture_shift_sigma": 21.699217829284297
+  },
+  "axis_friction_own_B": {
+   "cycles": 11,
+   "tc_base_mean": 0.4364927825012417,
+   "tc_posture_mean": 0.36691874366482635,
+   "model_coulomb_mean": 0.0017545873015614368,
+   "sensor_coulomb_mean": 0.3686733309663924,
+   "tc_base_std": 0.021510428185758445,
+   "tc_posture_std": 0.02269229712314863,
+   "model_coulomb_std": 0.013525104810882968,
+   "sensor_coulomb_std": 0.02335814542832987,
+   "tc_base_shift_sigma": 8.930033931166417,
+   "tc_posture_shift_sigma": 10.543839667435025
+  }
+ }
+}

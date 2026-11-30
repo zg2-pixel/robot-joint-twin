@@ -1,0 +1,208 @@
+{
+ "costs": {
+  "missed": 100.0,
+  "stop": 30.0,
+  "sched": 3.0,
+  "slow": 0.3,
+  "waste": 0.1,
+  "abstain": 1.0
+ },
+ "b1_threshold": 20.966112615460204,
+ "tau_max": 1.8,
+ "trusted_classes": [
+  "payload",
+  "electrical"
+ ],
+ "config": "final",
+ "limit": 1.6125747721085903,
+ "classifier_heldout": {
+  "n": 594,
+  "accuracy": 0.8956228956228957,
+  "recall": {
+   "collision": 0.23255813953488372,
+   "electrical": 1.0,
+   "friction": 1.0,
+   "healthy": 0.9728601252609603,
+   "payload": 0.746031746031746
+  },
+  "brier": 0.1655149338109582
+ },
+ "S1_heldout": {
+  "healthy": {
+   "n": 479,
+   "actions": {
+    "continue": 0.998,
+    "abstain": 0.002
+   },
+   "mean_p_fault": 0.019222416253282172,
+   "b1_stop_rate": 0.006263048016701462,
+   "b2_stop_rate": 0.027139874739039668,
+   "unnecessary_stops_per_100": 0.0
+  },
+  "friction": {
+   "n": 6,
+   "actions": {
+    "stop": 1.0
+   },
+   "mean_p_fault": 0.992093913235497,
+   "b1_stop_rate": 0.0,
+   "b2_stop_rate": 1.0
+  },
+  "payload": {
+   "n": 63,
+   "actions": {
+    "slow": 0.651,
+    "continue": 0.317,
+    "stop": 0.032
+   },
+   "mean_p_fault": 0.3092088461860783,
+   "b1_stop_rate": 0.09523809523809523,
+   "b2_stop_rate": 0.7619047619047619
+  },
+  "collision": {
+   "n": 43,
+   "actions": {
+    "continue": 0.977,
+    "abstain": 0.023
+   },
+   "mean_p_fault": 0.04174452427875816,
+   "b1_stop_rate": 0.0,
+   "b2_stop_rate": 0.2558139534883721
+  },
+  "electrical": {
+   "n": 3,
+   "actions": {
+    "stop": 0.667,
+    "slow": 0.333
+   },
+   "mean_p_fault": 0.7079415095798008,
+   "b1_stop_rate": 1.0,
+   "b2_stop_rate": 1.0
+  }
+ },
+ "S2_degradation": {
+  "runs": 10,
+  "mean_cost": {
+   "twin": 33.6,
+   "b1": 76.4,
+   "b2": 37.589999999999996
+  },
+  "outcomes": {
+   "twin": {
+    "early stop, ticket open": 7,
+    "unplanned stop": 2,
+    "unnecessary maintenance": 1
+   },
+   "b1": {
+    "missed": 7,
+    "unplanned stop": 2,
+    "no failure, kept running": 1
+   },
+   "b2": {
+    "unplanned stop": 9,
+    "unnecessary stop": 1
+   }
+  },
+  "twin_mean_slow_cycles": 9.1,
+  "planned_margin_cycles": 14.714285714285714
+ },
+ "S3_payload": {
+  "n": 63,
+  "actions": {
+   "slow": 0.651,
+   "continue": 0.317,
+   "stop": 0.032
+  },
+  "mean_p_fault": 0.3092088461860783,
+  "unknown_flag_rate": 0.14285714285714285,
+  "b1_stop_rate": 0.09523809523809523,
+  "b2_stop_rate": 0.7619047619047619
+ },
+ "S5_unseen_wobble": {
+  "n": 37,
+  "actions": {
+   "stop": 0.946,
+   "continue": 0.027,
+   "slow": 0.027
+  },
+  "mean_p_fault": 0.9752634109909006,
+  "unknown_flag_rate": 0.972972972972973,
+  "b1_stop_rate": 0.0,
+  "b2_stop_rate": 1.0
+ },
+ "S4_sensor_offset": {
+  "n": 40,
+  "abstain_rate": 1.0,
+  "actions": {
+   "abstain": 1.0
+  },
+  "b1_stop_rate": 0.0,
+  "b2_stop_rate": 1.0,
+  "b2_would_call": "payload (c0 shifts) - a false fault type"
+ },
+ "S6_sweep": [
+  {
+   "rate": 0.003,
+   "extra_noise": 0.0,
+   "coverage_90": 0.9230769230769231,
+   "median_rel_err": 0.3979591836734694,
+   "est_spread": 0.2062677550380756
+  },
+  {
+   "rate": 0.003,
+   "extra_noise": 1.0,
+   "coverage_90": 0.9130434782608695,
+   "median_rel_err": 0.3184798807749627,
+   "est_spread": 0.32587420638171966
+  },
+  {
+   "rate": 0.003,
+   "extra_noise": 2.0,
+   "coverage_90": 0.8478260869565217,
+   "median_rel_err": 0.4916731720010408,
+   "est_spread": 0.5163001217761891
+  },
+  {
+   "rate": 0.006,
+   "extra_noise": 0.0,
+   "coverage_90": 0.847457627118644,
+   "median_rel_err": 0.3670886075949367,
+   "est_spread": 0.22734531768644817
+  },
+  {
+   "rate": 0.006,
+   "extra_noise": 1.0,
+   "coverage_90": 0.9090909090909091,
+   "median_rel_err": 0.18791050903119869,
+   "est_spread": 0.34024828823481673
+  },
+  {
+   "rate": 0.006,
+   "extra_noise": 2.0,
+   "coverage_90": 0.6136363636363636,
+   "median_rel_err": 0.5633039092055485,
+   "est_spread": 0.5262993967086145
+  },
+  {
+   "rate": 0.012,
+   "extra_noise": 0.0,
+   "coverage_90": 0.7777777777777778,
+   "median_rel_err": 0.3333333333333333,
+   "est_spread": 0.28497439689375786
+  },
+  {
+   "rate": 0.012,
+   "extra_noise": 1.0,
+   "coverage_90": 0.5652173913043478,
+   "median_rel_err": 0.4888888888888889,
+   "est_spread": 0.382314263623969
+  },
+  {
+   "rate": 0.012,
+   "extra_noise": 2.0,
+   "coverage_90": 0.391304347826087,
+   "median_rel_err": 1.9714285714285715,
+   "est_spread": 0.555955963575659
+  }
+ ]
+}

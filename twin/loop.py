@@ -15,13 +15,16 @@ from .decide import DecisionRule
 class OODATwin:
     def __init__(self, ref_table, classifier, tau_max, lam=0.98, k=4.0, kf_kwargs=None, costs=None, window=30, seed=0,
                  trusted=("payload", "collision", "electrical"), delta_tau_max=None, severe_z=None,
-                 adaptive_health=False, gate_forecast=False):
+                 adaptive_health=False, gate_forecast=False, anchor_limit=True):
         """ref_table: per-cycle table of healthy reference cycles (features + fits) used for the bands and the prior.
         classifier: fitted, calibrated classifier over FEATURES with a 'healthy' class.
         trusted: the non-wear classes the decision may act on (a class the classifier cannot really see at this
         joint, e.g. light collisions at the shoulder, only adds noise and is left to the residual test).
-        delta_tau_max: if set, the wear limit is tracked relative to the healthy reference (ref_tc + delta_tau_max)
+        delta_tau_max: if set, the wear limit is relative to the healthy reference (ref + delta_tau_max)
         instead of a fixed absolute tau_max, consistent with Deliverable 2 (only changes in tau_c are physical).
+        anchor_limit: with delta_tau_max, take ref from the commissioning cycles (ref_table) and move it only
+        through recalibrate(). False = follow the tracked reference, which also follows a slow drift, so the
+        limit moves away and is never crossed (the Deliverable 3 version, kept for the regression test).
         severe_z: if set (e.g. 6.0), a single-cycle z-score above severe_z overrides the 2-cycle stop hysteresis.
         adaptive_health: if True, HealthCheck tracks the batch-level A-B offset with its within-batch spread.
         gate_forecast: if True, maintenance scheduling is enabled only once the trend filter's slope is confirmed.
@@ -31,6 +34,7 @@ class OODATwin:
         self.delta_tau_max = delta_tau_max
         self.severe_z = severe_z
         self.gate_forecast = gate_forecast
+        self._ref_table, self._kf_kwargs, self._adaptive = ref_table, kf_kwargs, adaptive_health
         self.health = HealthCheck(ref_table, k=k, adaptive=adaptive_health, lam=lam)
         self.resid = ResidualTest(ref_table, k=k)
         self.clf = classifier
@@ -39,13 +43,14 @@ class OODATwin:
         self.spread = {c: float(ref_table[c].std()) for c in ["load_coulomb", "load_c0"]}
         self.ref_tc0 = float(ref_table["load_coulomb"].mean())
         self.ref_c00 = float(ref_table["load_c0"].mean())
+        self.anchor_limit = anchor_limit
+        self.limit_ref = self.ref_tc0            # base of the relative limit, moved only by recalibrate()
         self.tracker = None                      # built from the first cycles when raw frames are available
         self.lam = lam
         self._feat_ref_tc = self.ref_tc0
         self._feat_ref_c0 = self.ref_c00
         self._feat_ref_std = self.spread["load_coulomb"] / np.sqrt(max(len(ref_table), 1))
-        self.kf = RestartingTrendKF(level0=self.ref_tc0, ref_mean=self.ref_tc0, ref_std=self.spread["load_coulomb"], k_onset=1.5,
-                                    **(kf_kwargs or {"obs_std": self.spread["load_coulomb"], "q_level": 0.01, "q_slope": 1e-4}))
+        self.kf = self._new_trend(self.ref_tc0)
         self.rule = DecisionRule(costs=costs, lead=window)
         self.rng = np.random.default_rng(seed)
         self.warm = []
@@ -58,8 +63,24 @@ class OODATwin:
 
     def _effective_limit(self, ref_tc):
         if self.delta_tau_max is not None:
-            return float(ref_tc + self.delta_tau_max)
+            base = self.limit_ref if self.anchor_limit else ref_tc
+            return float(base + self.delta_tau_max)
         return float(self.tau_max)
+
+    def _new_trend(self, level):
+        return RestartingTrendKF(level0=level, ref_mean=level, ref_std=self.spread["load_coulomb"], k_onset=1.5,
+                                 **(self._kf_kwargs or {"obs_std": self.spread["load_coulomb"], "q_level": 0.01, "q_slope": 1e-4}))
+
+    def recalibrate(self, ref_tc=None):
+        """After a service: re-baseline the wear limit, restart the trend filter and the A-B baseline, drop the
+        ticket. Meant to be signed off by a person, never automatic. Default: the reference tracked right now."""
+        if ref_tc is None:
+            ref_tc = self.tracker.load.m[1] if self.tracker is not None else self._feat_ref_tc
+        self.limit_ref = float(ref_tc)
+        self.kf = self._new_trend(self.limit_ref)
+        self.health = HealthCheck(self._ref_table, k=self.k, adaptive=self._adaptive, lam=self.lam)
+        self.ticket, self.ticket_doubt = None, 0
+        return self.limit_ref
 
     # ---------------------------------------------------------------- the four stages
     def observe(self, frame, speed_applied=1.0):

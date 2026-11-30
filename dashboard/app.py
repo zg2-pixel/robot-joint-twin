@@ -1,8 +1,9 @@
 """Dashboard of the joint twin. Run from the repo root:  streamlit run dashboard/app.py
 
-It replays results/05_replay/replay_log.csv cycle by cycle: what the twin observed, what it concluded,
-what it decided and what it did, next to a 3D view of the arm. Nothing is recomputed here except the
-what-if on the cost ratios; the numbers are the ones scripts/05_replay.py wrote.
+It replays a saved replay log cycle by cycle: what the twin observed, what it concluded, what it decided
+and what it did, next to a 3D view of the arm. It opens on the final twin (results/05_replay_final, from
+scripts/05_replay.py --final); the D2 baseline with its fixed 1.8 N m limit (results/05_replay) can still be
+selected. Nothing is recomputed here except the what-if on the cost ratios.
 The Run analysis page can launch new analyses in the background.
 """
 import sys
@@ -10,17 +11,18 @@ import time
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dashboard import twin_view as tv
-from dashboard import run_panel
+from dashboard import present, run_panel
 from dashboard.jobs import completed_runs
 from twin.decide import DEFAULT_COSTS
 
 TAU_MAX = 1.8
 LEAD = 30
 
-st.set_page_config(page_title="Robot joint twin", layout="wide")
+st.set_page_config(page_title="Robot joint twin", layout="wide", initial_sidebar_state="collapsed")
 
 
 @st.cache_data(show_spinner="reading the replay log ...")
@@ -33,15 +35,23 @@ def get_poses(modified):
     return tv.load_poses()
 
 
+@st.cache_data(show_spinner="building the presentation view ...")
+def get_present(path, modified, page_modified):
+    return present.page_html(tv.load_log(path), Path(path).parent / "S2_runs.csv")
+
+
 st.sidebar.title("Robot joint twin")
-page = st.sidebar.radio("Workspace", ["Dashboard", "Run analysis"], key="workspace_page")
+page = st.sidebar.radio("Workspace", ["Presentation", "Dashboard", "Run analysis"], key="workspace_page",
+                        help="Presentation: the story view that plays in the browser. Dashboard: every number of each cycle.")
 if page == "Run analysis":
     run_panel.render()
     st.stop()
 
 choices = {}
+if tv.FINAL_LOG_PATH.exists():
+    choices["Final twin (D4)"] = tv.FINAL_LOG_PATH
 if tv.LOG_PATH.exists():
-    choices["Saved repository results"] = tv.LOG_PATH
+    choices["D2 baseline (fixed 1.8 N m limit)"] = tv.LOG_PATH
 choices.update(completed_runs())
 if not choices:
     st.title("Robot joint twin")
@@ -54,6 +64,7 @@ def reset_results():
     st.session_state.cycle = 0
     st.session_state.acked = set()
     st.session_state.play = False
+    st.session_state.pop("scenario", None)       # open the new result on its own demo run
 
 
 result_name = st.sidebar.selectbox("Results", list(choices), on_change=reset_results)
@@ -64,6 +75,23 @@ except Exception as exc:
     st.error(f"Could not read these results: {exc}")
     st.info("Select another result or open Run analysis.")
     st.stop()
+
+if page == "Presentation":
+    st.markdown("<style>[data-testid='stMainBlockContainer']{padding-top:3.4rem;padding-bottom:0.5rem}</style>",
+                unsafe_allow_html=True)
+    html = get_present(str(log_path), log_path.stat().st_mtime_ns, present.TEMPLATE.stat().st_mtime_ns)
+    if hasattr(st, "iframe"):            # newer streamlit; components.html is being retired
+        st.iframe(html, height=880)
+    else:
+        components.html(html, height=880, scrolling=False)
+    st.caption("Open the sidebar (top left) for the detailed Dashboard. The same view as a file that opens without "
+               "a server: python dashboard/present.py, or the button below.")
+    st.download_button("Download this view as a standalone page", html.encode(), "robot_joint_twin_presentation.html", "text/html")
+    st.stop()
+
+# no fading of the old page while the next cycle is computed (it made auto play flicker)
+st.markdown("<style>[data-testid='stElementContainer'][data-stale='true']{opacity:1 !important;transition:none !important}</style>",
+            unsafe_allow_html=True)
 use_poses = st.sidebar.checkbox("Load recorded arm trajectories", value=False,
                                disabled=not (tv.POSES_PATH.exists() or tv.PARQUET_PATH.exists()),
                                help="Optional: the first load reads the raw dataset. "
@@ -77,10 +105,11 @@ names = tv.scenario_names(log)
 if not names:
     st.warning("This result has no replay scenarios. Open Run analysis to generate a new result.")
     st.stop()
+DEMO = tv.demo_scenario(names, log_path.parent / "S2_runs.csv")
 
 # ---------- state ----------
 if st.session_state.get("scenario") not in names:
-    st.session_state.scenario = "S2_run0" if "S2_run0" in names else names[0]
+    st.session_state.scenario = DEMO
 if "cycle" not in st.session_state:
     st.session_state.cycle = 0
 if "acked" not in st.session_state:
@@ -119,7 +148,7 @@ with st.sidebar:
     c2.button("electrical", on_click=jump_to, args=("S1_electrical",), width="stretch")
     c1.button("sensor drift", on_click=jump_to, args=("S4_sensor_offset",), width="stretch")
     c2.button("unseen", on_click=jump_to, args=("S5_unseen_wobble",), width="stretch")
-    c1.button("back to wear run", on_click=jump_to, args=("S2_run0",), width="stretch")
+    c1.button("back to wear run", on_click=jump_to, args=(DEMO,), width="stretch")
     c2.button("healthy", on_click=jump_to, args=("S1_healthy",), width="stretch")
 
     st.markdown("**cost ratios** (in cycles of production)")
@@ -134,7 +163,8 @@ with st.sidebar:
 # ---------- header ----------
 i = int(st.session_state.cycle)
 row = sf.iloc[i]
-k = tv.kpis(sf, i, TAU_MAX)
+limit = tv.limit_at(sf, i, TAU_MAX)
+k = tv.kpis(sf, i, limit)
 colour = tv.ACTION_COLOR.get(k["action"], "#333")
 
 st.markdown(f"### {tv.SCENARIOS.get(st.session_state.scenario, st.session_state.scenario)}")
@@ -142,8 +172,11 @@ m = st.columns(6)
 m[0].metric("cycle", f"{k['cycle']} / {n - 1}", f"speed {k['speed']:.0%}" if k["speed"] < 1 else "full speed", delta_color="off")
 m[1].metric("Coulomb friction", f"{k['tau_c']:.2f} N m", f"{k['z_tc']:+.1f} sigma from healthy", delta_color="inverse")
 m[2].metric("P(fault now)", f"{k['p_fault']:.0%}")
-nstar = "> 600" if k["n_median"] >= 600 else f"{k['n_median']:.0f}"
-m[3].metric("cycles to limit (median)", nstar, f"90 %: {k['n_lo5']:.0f} to {k['n_hi95']:.0f}", delta_color="off")
+if k["forecast_ready"]:
+    nstar = "> 600" if k["n_median"] >= 600 else f"{k['n_median']:.0f}"
+    m[3].metric("cycles to limit (median)", nstar, f"90 %: {k['n_lo5']:.0f} to {k['n_hi95']:.0f}", delta_color="off")
+else:
+    m[3].metric("cycles to limit (median)", "no date", "drift not confirmed", delta_color="off")
 m[4].metric("sensor check", "ok" if k["sensor_ok"] else "failed", "ticket open" if k["ticket_open"] else "no ticket", delta_color="off")
 m[5].markdown(
     f"<div style='border-radius:8px;padding:10px 14px;background:{colour};color:white;font-size:22px;font-weight:600;text-align:center'>"
@@ -188,14 +221,16 @@ if k["ticket"] is not None:
 left, right = st.columns([1.05, 1])
 with left:
     q = tv.angles_for(row, poses, template)
-    st.plotly_chart(tv.arm_figure(q, k["z_tc"], k["tau_c"], TAU_MAX, k["action"], speed=k["speed"]), width="stretch",
-                    key=f"arm_{st.session_state.scenario}_{i}")
+    joint = tv.ACTION_COLOR["abstain"] if k["action"] == "abstain" else tv.trend_colour(tv.wear_used(sf, i, limit))
+    st.plotly_chart(tv.arm_figure(q, k["z_tc"], k["tau_c"], limit, k["action"], speed=k["speed"], colour=joint,
+                                  level=float(row["kf_level"])), width="stretch",
+                    key=f"arm_{st.session_state.scenario}")     # one chart per scenario, updated in place
 with right:
-    st.plotly_chart(tv.health_figure(sf, i, TAU_MAX), width="stretch")
+    st.plotly_chart(tv.health_figure(sf, i, limit), width="stretch")
 
 c1, c2, c3 = st.columns([1.2, 1, 1])
 with c1:
-    st.plotly_chart(tv.forecast_figure(sf, i, TAU_MAX, LEAD), width="stretch")
+    st.plotly_chart(tv.forecast_figure(sf, i, limit, LEAD), width="stretch")
     if k["true_remaining"] is not None:
         st.caption(f"simulation truth: the limit is crossed in {k['true_remaining']} cycles" if k["true_remaining"] > 0 else "simulation truth: the limit has been crossed")
 with c2:
@@ -220,13 +255,17 @@ with st.expander("how to read this"):
     st.markdown(
         """
 - **Coulomb friction tau_c** is the health indicator: it is fitted from the torque sensor of joint 2 on every cycle.
-  The green band is the healthy reference (±4 sigma); the blue line is the tracked level; the red dashed line is the limit (1.8 N m).
+  The green band is the healthy reference (±4 sigma); the blue line is the tracked level; the red dashed line is the limit:
+  commissioning reference + 1.0 N m in the final twin, a fixed 1.8 N m in the D2 baseline.
 - **P(fault now)** combines the jump test on tau_c, the classifier (only the classes it was shown to be reliable on) and the residual test.
-- **Cycles to limit N\\*** is the forecast of the trend model; the band is its 90 % interval. The 90 % interval is honest only
-  once the wear has started (coverage 0.93 at mid-life, 0.48 very early).
+- **Cycles to limit N\\*** is the forecast of the trend model; the band is its 90 % interval. The final twin shows it only once a drift
+  is confirmed (at least 10 cycles after onset and P(slope > 0) >= 0.9); before that there is no service date.
 - **Action**: the cheapest of continue / slow / stop by expected cost over the 30-cycle lead time; a ticket opens once the forecast
-  gives at least 15 % probability of crossing within 50 cycles; a stop needs two consecutive votes; a failed sensor check means abstain.
-- The arm's **joint 2 sphere** is green / amber / red for |z| < 2 / < 4 / larger; its size grows with tau_c.
+  gives at least 15 % probability of crossing within 50 cycles; a stop needs two consecutive votes, except for a step of 6 sigma or
+  more in the final twin; a failed sensor check means abstain.
+- The arm's **joint 2 sphere** follows the wear trend (the tracked level): green while less than 30 % of the margin
+  from the healthy level to the limit is used, amber around 60 %, red from 90 %, grey when the sensor check fails;
+  its size grows with the tracked level.
   The motion is the recorded trajectory of that cycle (the template cycle for simulated ones); slow cycles play slower.
         """
     )

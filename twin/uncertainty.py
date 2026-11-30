@@ -72,6 +72,68 @@ def psd_summary(cycles, signal, fs=100.0, nperseg=256):
     return f, P, {"f95_hz": f95, "f99_hz": f99, "power_above_40hz": above40}
 
 
+def ab_noise(cycles):
+    """Are the two torque channels independent? On rest segments, correlate their first differences (white part)
+    and their deviations from the segment mean (white + slow wander). If the cycles carry an 'arm_still' column,
+    the white part is checked again with the whole arm commanded still (rules out vibration from other joints).
+    Also the A-B level over the whole cycle vs at rest, because the gain mismatch makes it depend on the torque.
+    Variances and covariances are averaged over segments, the same way as sigma_white / sigma_rest in the budget."""
+    white, wander, still = [], [], []          # per segment: var A, var B, cov AB
+    ab_cyc, a_cyc, a_rest = [], [], []
+
+    def vc(x, y):
+        return np.var(x), np.var(y), np.mean((x - x.mean()) * (y - y.mean()))
+
+    for g in cycles:
+        A = g["torque_sensor_a"].values; B = g["torque_sensor_b"].values
+        rm = rest_mask(g)
+        for idx in segments(rm):
+            white.append(vc(np.diff(A[idx]), np.diff(B[idx])))
+            wander.append(vc(A[idx] - A[idx].mean(), B[idx] - B[idx].mean()))
+        if "arm_still" in g:
+            for idx in segments(rm & g["arm_still"].values):
+                still.append(vc(np.diff(A[idx]), np.diff(B[idx])))
+        ab_cyc.append(np.mean(A - B)); a_cyc.append(np.mean(A))
+        if rm.any():
+            a_rest.append(np.mean(A[rm]))
+    rho = lambda v: float(v[2] / np.sqrt(v[0] * v[1]))
+    w, r = np.mean(white, axis=0) / 2, np.mean(wander, axis=0)     # first differences double the white variance
+    out = {"rho_white": rho(w), "rho_wander": rho(r),
+           "rho_white_arm_still": rho(np.mean(still, axis=0)) if still else np.nan,
+           "sigma_white_a": float(np.sqrt(w[0])), "sigma_white_b": float(np.sqrt(w[1])),
+           "sigma_white_a_minus_b": float(np.sqrt(w[0] + w[1] - 2 * w[2])),
+           "sigma_white_a_minus_b_if_independent": float(np.sqrt(w[0] + w[1]))}
+    out.update(ab_mean_cycle=float(np.mean(ab_cyc)), ab_std_cycle=float(np.std(ab_cyc)),
+               torque_a_mean_cycle=float(np.mean(a_cyc)), torque_a_mean_rest=float(np.mean(a_rest)))
+    return out
+
+
+POSTURE_JOINTS = (2, 3, 4)   # the joints whose angles set the gravity shape of the arm
+
+
+def posture_check(g, axis, moving=0.02):
+    """Where does the healthy level of tau_c come from? Refit the load-side model with posture terms added
+    (cos/sin of the summed angles of joints 2, 2+3, 2+3+4, i.e. the gravity shape of a vertical chain, plus the
+    commanded accelerations of the neighbouring joints). Also fit the model torque and the sensor torque on their
+    own with the same terms: a Coulomb-type term in the model torque would mean the controller compensates friction.
+    g needs joint_position_k and target_acceleration_k of the other posture joints."""
+    v = g["joint_velocity"].values; a = g["target_acceleration"].values
+    m = np.abs(v) > moving
+    if m.sum() < 50:
+        return None
+    th = [g["joint_position"].values if k == axis else g[f"joint_position_{k}"].values for k in POSTURE_JOINTS]
+    phi = np.cumsum(th, axis=0)
+    base = [np.ones(len(v)), np.sign(v), v, a]
+    post = [f(p) for p in phi for f in (np.cos, np.sin)]
+    acc = [g[f"target_acceleration_{k}"].values for k in POSTURE_JOINTS if k != axis]
+    Xb = np.column_stack(base)[m]
+    Xp = np.column_stack(base + post + acc)[m]
+    s = g["torque_sensor_a"].values[m]; c = g["computed_torque"].values[m]
+    coulomb = lambda y, X: float(np.linalg.lstsq(X, y, rcond=None)[0][1])
+    return {"tc_base": coulomb(s - c, Xb), "tc_posture": coulomb(s - c, Xp),
+            "model_coulomb": coulomb(c, Xp), "sensor_coulomb": coulomb(s, Xp)}
+
+
 def sampling_stats(df):
     """Time step statistics and dropped samples, per the whole file."""
     dt = df.groupby("sample")["time"].diff().dropna().values

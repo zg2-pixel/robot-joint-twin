@@ -2,13 +2,15 @@
 
     python scripts/05_replay.py                 # joint 2
     python scripts/05_replay.py --runs 5        # fewer degradation runs (faster)
+    python scripts/05_replay.py --final         # the final twin (Deliverable 4) -> results/05_replay_final/
 
 Scenarios (from the proposal):
   S1 held-out healthy and injected-fault cycles      S4 sensor offset on torque sensor A
   S2 degradation runs on the simulator               S5 an anomaly type the classifier never saw
   S3 task change without a fault (payload)           S6 sweep over drift rate and extra noise
 Baselines: B1 fixed threshold on the torque RMS (the usual alarm), B2 the classifier alone (no physics tracking,
-no forecast, no hysteresis). Writes results/05_replay/: one log per scenario, summary.json, figures.
+no forecast, no hysteresis). Writes results/05_replay/ (results/05_replay_final/ with --final): one log per
+scenario, summary.json, figures.
 """
 import os, sys, json, argparse, time
 import numpy as np
@@ -33,10 +35,14 @@ ap.add_argument("--data", default=D.DEFAULT_PATH)
 ap.add_argument("--axis", type=int, default=2)
 ap.add_argument("--runs", type=int, default=10)
 ap.add_argument("--tau-max", type=float, default=1.8)
-ap.add_argument("--out", default=os.path.join(D.ROOT, "results", "05_replay"))
+ap.add_argument("--final", action="store_true",
+                help="the twin as validated in Deliverable 4: limit = commissioning reference + 1.0 N m, "
+                     "6-sigma step override, adaptive sensor band, slope-gated forecast")
+ap.add_argument("--out", default=None)
 ap.add_argument("--step3", default=os.path.join(D.ROOT, "results", "03_detect"),
                 help="directory containing step-3 results")
 args = ap.parse_args()
+args.out = args.out or os.path.join(D.ROOT, "results", "05_replay_final" if args.final else "05_replay")
 os.makedirs(args.out, exist_ok=True)
 rng = np.random.default_rng(0)
 t0 = time.time()
@@ -67,8 +73,14 @@ trusted = tuple(c for c in ["payload", "collision", "electrical"] if cv["nb"]["r
 print("classes the decision acts on (cross-validated recall >= 0.5):", trusted)
 
 
+# final twin: limit anchored at the commissioning reference + DELTA, the rest as in scripts/07_validation.py
+DELTA = 1.0
+FINAL = dict(delta_tau_max=DELTA, severe_z=6.0, adaptive_health=True, gate_forecast=True) if args.final else {}
+LIMIT = float(ref_table.load_coulomb.mean() + DELTA) if args.final else args.tau_max   # where the true tau_c counts as crossed
+
+
 def new_twin():
-    return OODATwin(ref_table, clf, tau_max=args.tau_max, seed=int(rng.integers(1e9)), trusted=trusted)
+    return OODATwin(ref_table, clf, tau_max=args.tau_max, seed=int(rng.integers(1e9)), trusted=trusted, **FINAL)
 
 
 def baselines(rec_frame_features):
@@ -100,7 +112,8 @@ def replay(seq, truth_fn=None, sim=None, sim_kwargs=None):
         out.append(rec)
     return pd.DataFrame(out)
 
-summary = {"costs": C, "b1_threshold": b1_thr, "tau_max": args.tau_max, "trusted_classes": list(trusted)}
+summary = {"costs": C, "b1_threshold": b1_thr, "tau_max": args.tau_max, "trusted_classes": list(trusted),
+           "config": "final" if args.final else "d2", "limit": LIMIT}
 
 # the classifier on the held-out cycles (fitted and calibrated on the training cycles only)
 P_test = pd.DataFrame(clf.predict_proba(lab.loc[test_idx, DT.FEATURES]), columns=clf.classes_, index=test_idx)
@@ -182,7 +195,7 @@ example = None
 for r in range(args.runs):
     rate = rng.uniform(0.004, 0.012)
     path = sim.degradation_path(300, rate=rate, walk_std=0.01, seed=200 + r)
-    crossing = int(np.argmax(path >= args.tau_max)) if (path >= args.tau_max).any() else None
+    crossing = int(np.argmax(path >= LIMIT)) if (path >= LIMIT).any() else None
     seq = [{"tau_c": healthy_params[1], "true_tc": healthy_params[1]} for _ in range(len(warm))] + [{"tau_c": v, "true_tc": v} for v in path]
     L = replay(seq, sim=sim)
     L = L.iloc[len(warm):].reset_index(drop=True)
@@ -230,7 +243,7 @@ for rate in [0.003, 0.006, 0.012]:
         for r in range(4):
             fr, truth = sim.degradation_run(500, rate=rate, walk_std=0.01, seed=500 + r, extra_noise_std=noise)
             est = np.array([tau_c_of(f) for f in fr])
-            crossing = int(np.argmax(truth >= args.tau_max)) if (truth >= args.tau_max).any() else None
+            crossing = int(np.argmax(truth >= LIMIT)) if (truth >= LIMIT).any() else None
             if crossing is None:
                 continue
             kf = RestartingTrendKF(level0=est[0], ref_mean=healthy_params[1], ref_std=obs_std, k_onset=1.5, obs_std=obs_std, q_level=0.01, q_slope=1e-4)
@@ -240,7 +253,7 @@ for rate in [0.003, 0.006, 0.012]:
                 kf.step(est[k])
                 if k % 10 or k < 0.2 * crossing or k > 0.9 * crossing:
                     continue
-                c = kf.cycles_to_limit(args.tau_max, horizon=800, n=1000, rng=rng); s = summarize_crossings(c, 800)
+                c = kf.cycles_to_limit(LIMIT, horizon=800, n=1000, rng=rng); s = summarize_crossings(c, 800)
                 rem = crossing - k
                 cov.append(s["lo5"] <= rem <= s["hi95"]); err.append(abs(s["median"] - rem) / rem)
         sweep.append({"rate": rate, "extra_noise": noise, "coverage_90": float(np.mean(cov)) if cov else np.nan, "median_rel_err": float(np.median(err)) if err else np.nan,
@@ -258,7 +271,7 @@ if example is not None:
     r, L, crossing = example
     fig, ax = plt.subplots(3, 1, figsize=(11, 8.5), sharex=True, gridspec_kw={"height_ratios": [3, 2, 1]})
     ax[0].plot(L.cycle, L.true_tc, "k", lw=1, label="true tau_c"); ax[0].plot(L.cycle, L.tau_c, ".", ms=3, color="gray", label="per-cycle estimate")
-    ax[0].plot(L.cycle, L.kf_level, "r", lw=1.2, label="Kalman level"); ax[0].axhline(args.tau_max, color="k", ls="--", lw=0.8)
+    ax[0].plot(L.cycle, L.kf_level, "r", lw=1.2, label="Kalman level"); ax[0].axhline(LIMIT, color="k", ls="--", lw=0.8)
     ax[0].axvline(crossing, color="k", ls=":", lw=0.8); ax[0].set_ylabel("tau_c [N m]"); ax[0].legend(fontsize=8, loc="upper left")
     ax[1].plot(L.cycle, L.n_median, "r", lw=1.2, label="cycles to limit, median"); ax[1].fill_between(L.cycle, L.n_lo5, L.n_hi95, color="r", alpha=0.2, label="90 % interval")
     ax[1].plot(L.cycle, crossing - L.cycle, "k", lw=1, label="truth"); ax[1].set_ylim(0, 400); ax[1].set_ylabel("cycles"); ax[1].legend(fontsize=8)

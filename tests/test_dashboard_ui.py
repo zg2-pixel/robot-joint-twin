@@ -14,7 +14,10 @@ class DashboardTest(unittest.TestCase):
     def test_no_results_still_exposes_analysis_page(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            with patch.object(twin_view, "LOG_PATH", root / "missing.csv"), patch.object(jobs, "RUNS", root):
+            # the default dataset may exist on this machine; point the panel at a missing file
+            with patch.object(twin_view, "LOG_PATH", root / "missing.csv"), patch.object(jobs, "RUNS", root), \
+                    patch.object(twin_view, "FINAL_LOG_PATH", root / "missing_final.csv"), \
+                    patch.object(run_panel, "PARQUET_PATH", root / "missing.parquet"):
                 app = AppTest.from_file(APP, default_timeout=30).run()
                 self.assertFalse(app.exception)
                 self.assertTrue(any("No replay results" in item.value for item in app.info))
